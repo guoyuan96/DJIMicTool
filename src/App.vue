@@ -4,9 +4,12 @@
     <div class="logo"><b>DJI</b>
       <svg viewBox="0 0 24 24" width="14" height="14" fill="#146e9e"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2z"/></svg>
     </div>
-    <div class="titles"><h1>DJI 无线麦克风检测</h1><p>实时监听 · 频段分析 · 录音回放</p></div>
+    <div class="titles"><h1>DJI 无线麦克风检测</h1><p>实时监听 · 频段分析 · 录音回放 · v{{ appVersion }}</p></div>
     <div class="spacer"></div>
+    <button class="small" :disabled="updateChecking" @click="checkUpdate">{{ updateChecking ? '检查中…' : '检查更新' }}</button>
+    <button v-if="updateUrl" class="small cyan-btn" @click="openUpdateDownload">打开下载</button>
   </header>
+  <p v-if="updateMsg" class="muted small" style="margin:4px 0">{{ updateMsg }}</p>
   <nav class="tabs">
     <button v-for="(t,i) in ['测试','音频','设置']" :key="t" :class="{active:page===i}" @click="page=i">{{ ['∿','◉','⚙'][i] }} {{ t }}</button>
     <button class="refresh tab-refresh" :disabled="refreshingDevices" @click="refreshDevices(true)">{{ refreshingDevices ? '刷新中…' : '刷新设备' }}</button>
@@ -220,6 +223,18 @@
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
 import { readBattery } from './dji-battery.js'
+import { APP_VERSION, checkForUpdate } from './update-check.js'
+const appVersion = APP_VERSION
+const updateChecking = ref(false), updateMsg = ref(''), updateUrl = ref('')
+async function checkUpdate() {
+  if (updateChecking.value) return
+  updateChecking.value = true; updateMsg.value = '正在检查更新…'; updateUrl.value = ''
+  try { const r = await checkForUpdate('DJIMicTool'); updateMsg.value = r.message; updateUrl.value = r.status === 'available' ? r.url : '' }
+  catch (e) { updateMsg.value = String(e?.message || e) }
+  finally { updateChecking.value = false }
+}
+function openUpdateDownload() { if (updateUrl.value) window.open(updateUrl.value, '_blank') }
+
 const api = window.api
 const page = ref(0), running = ref(false), recording = ref(false), awaiting = ref(false), recSeconds = ref(0)
 const micName = ref(''), usbName = ref(''), permissionState = ref('prompt'), deviceScanAt = ref(0)

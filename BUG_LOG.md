@@ -69,3 +69,7 @@
 - 修复：桌面 renderer-dist 存在就优先加载、不存在才退回包内；判变改 index.html 内容 sha1 哈希，同步 touch 不整页重载。node --check main.js/preload.js 通过，vite build 通过。
 - 打包：主进程改动，先 Cmd+Q 完全退出旧 App（点 X 不退出，open 只唤回旧进程），不删桌面 App，cd ~/Desktop/dji-mic-check && npm install && npm run pack && cp -R release/mac*/*.app ~/Desktop/ && open ~/Desktop/DJI麦克风检测.app。这次之后改界面热更新自动刷新，只有主进程改动才打包。
 - 未验证：真机打包后菜单栏刷新设备位置、电量读取最新值、5 分钟自动重读、低电量通知。
+
+## 2026-12-21 版本号/检查更新/DMG
+- 此前有版本号但界面不显示、无检查更新、DMG 产物名不带版本且无发布配置。现界面显示 v1.0.0，手动检查更新查 `guoyuan96/DJIMicCheck` Releases（私有/无 Release 时 404 如实提示），DMG 配置补齐。单测补版本号比对与 404/新版/最新版判定（假 fetch）。
+- 2026-12-21 改名 DJIMicTool：文件夹/仓库/热更新路径/检查更新同步改名，旧名仅保留在本日志历史条目与原 Swift 工程图标文件名中；appId/缓存目录不改。主进程路径改动需打包一次。

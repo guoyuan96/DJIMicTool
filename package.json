@@ -1,5 +1,5 @@
 {
-  "name": "dji-mic-check",
+  "name": "dji-mic-tool",
   "version": "1.0.0",
   "description": "DJI麦克风检测",
   "main": "main.js",
@@ -9,7 +9,8 @@
     "dev": "vite",
     "build": "vite build",
     "pack": "vite build && electron-builder",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs",
+    "dist": "vite build && electron-builder --publish always"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^5.2.1",
@@ -31,8 +32,12 @@
       "!release/**"
     ],
     "mac": {
-      "target": "dmg",
-      "icon": "build/icon.png"
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "${productName}-${version}-${arch}.${ext}"
     },
     "win": {
       "target": "nsis",
@@ -44,6 +49,17 @@
     "icon": "build/icon.png",
     "directories": {
       "output": "release"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "guoyuan96",
+        "repo": "DJIMicTool",
+        "releaseType": "release"
+      }
+    ],
+    "dmg": {
+      "artifactName": "${productName}-${version}-${arch}.${ext}"
     }
   },
   "_iconNote": "占位图标：build/icon.png 是生成的蓝底白麦克风图，不是原图标。VM 里没有原 DJIMicCheck.icns，也没有 scripts/generate-icon.swift。需从 Mac 原工程 ~/Documents/ChatGPT/DJI麦克风检测/ 拷贝 DJIMicCheck.icns（或在该工程运行 scripts/build-app.sh 生成），导出 512x512 PNG 覆盖 build/icon.png 后再打包；mac 打包也可直接把 build.mac.icon 指向该 .icns。"

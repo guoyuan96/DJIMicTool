@@ -109,14 +109,14 @@ function fmtBytes(b) {
 }
 async function trash(p) { await shell.trashItem(p) }
 
-// 界面热更新：桌面源码 renderer-dist（~/Desktop/dji-mic-check/renderer-dist）存在就优先加载它，
+// 界面热更新：桌面源码 renderer-dist（~/Desktop/DJIMicTool/renderer-dist）存在就优先加载它，
 // 不存在才退回包内界面。绝不按 mtime 和包内界面比新旧——打包后包内副本 mtime 更新，
 // 会把桌面界面判成旧的、热更新失效（摄像头 App 已踩过，2026-12-21）。
 // 改完界面只需把新构建 renderer-dist 同步到桌面源码（assets 先、index.html 最后），
 // App 按 index.html 内容哈希判变自动刷新，不用重新打包；主进程 main.js 改动仍需打包一次。
 // 路径可用环境变量 DJIMIC_RENDERER 覆盖（指向 index.html）。
 const crypto = require('crypto')
-const extDist = process.env.DJIMIC_RENDERER || path.join(os.homedir(), 'Desktop', 'dji-mic-check', 'renderer-dist', 'index.html')
+const extDist = process.env.DJIMIC_RENDERER || path.join(os.homedir(), 'Desktop', 'DJIMicTool', 'renderer-dist', 'index.html')
 const distFile = path.join(__dirname, 'renderer-dist', 'index.html')
 const hotSigOf = f => { try { return crypto.createHash('sha1').update(fs.readFileSync(f)).digest('hex') } catch { return '' } }
 function startHotReload() {
