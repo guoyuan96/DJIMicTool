@@ -2,9 +2,9 @@
 <div class="app">
   <header>
     <div class="logo"><b>DJI</b>
-      <svg viewBox="0 0 24 24" width="14" height="14" fill="#146e9e"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2z"/></svg>
+      <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="9" y="2" width="6" height="11" rx="3" fill="#fff"/><path d="M10.5 6h3M10.5 8.5h3" stroke="#000" stroke-width="1.1" stroke-linecap="round"/><path d="M12 13v3" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/><path d="M6.5 15.5a5.5 5.5 0 0 0 11 0" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/><path d="M3.5 8v4M20.5 8v4" stroke="#38b6e8" stroke-width="1.8" stroke-linecap="round"/></svg>
     </div>
-    <div class="titles"><h1>DJI 无线麦克风检测</h1><p>实时监听 · 频段分析 · 录音回放 · v{{ appVersion }}</p></div>
+    <div class="titles"><h1>大疆麦克风Mini</h1><p>实时监听 · 频段分析 · 录音回放 · v{{ appVersion }}</p></div>
     <div class="spacer"></div>
     <button class="small" :disabled="updateChecking" @click="checkUpdate">{{ updateChecking ? '检查中…' : '检查更新' }}</button>
     <button v-if="updateUrl" class="small cyan-btn" @click="openUpdateDownload">打开下载</button>
@@ -15,51 +15,30 @@
     <button class="refresh tab-refresh" :disabled="refreshingDevices" @click="refreshDevices(true)">{{ refreshingDevices ? '刷新中…' : '刷新设备' }}</button>
   </nav>
   <main>
-    <!-- 测试页顺序：状态三卡 / 电量 / 操作 / 输入波形 / 实际输入与录音格式 / 指南 -->
+    <!-- 测试页顺序：状态三卡 / 电量小行 / 操作 / 输入波形 / 实际输入与录音格式 / 指南 -->
     <section v-if="page===0" class="page">
       <div class="status-grid">
         <div class="card status">
-          <div class="status-top"><span class="sicon" :style="{color:usbName?'#21854f':'#ab660a'}">⌁</span><i class="dot" :style="{background:usbName?'#21854f':'#ab660a'}"></i></div>
-          <small>USB 接收器</small><b>{{ usbName ? 'USB 已枚举' : '未枚举' }}</b><p>{{ usbName || '通过 USB 设备描述识别' }}</p>
+          <div class="status-head"><small>USB 接收器</small><i class="dot" :style="{background:usbName?'#21854f':'#ab660a'}"></i></div><b>{{ usbName ? 'USB 已枚举' : '未枚举' }}</b><p>{{ usbName || '通过 USB 设备描述识别' }}</p>
         </div>
         <div class="card status">
-          <div class="status-top"><span class="sicon" :style="{color:audioStateColor}">🎙</span><i class="dot" :style="{background:audioStateColor}"></i></div>
-          <small>macOS DJI 音频输入</small><b>{{ audioInputTitle }}</b><p>{{ micName || 'macOS 未枚举 DJI 音频设备' }}</p>
+          <div class="status-head"><small>macOS DJI 音频输入</small><i class="dot" :style="{background:audioStateColor}"></i></div><b>{{ audioInputTitle }}</b><p>{{ micName || 'macOS 未枚举 DJI 音频设备' }}</p>
         </div>
         <div class="card status">
-          <div class="status-top"><span class="sicon" :style="{color:permissionColor}">⛨</span><i class="dot" :style="{background:permissionColor}"></i></div>
-          <small>麦克风权限</small><b>{{ permissionTitle }}</b><p>{{ permissionDetail }}</p>
+          <div class="status-head"><small>麦克风权限</small><i class="dot" :style="{background:permissionColor}"></i></div><b>{{ permissionTitle }}</b><p>{{ permissionDetail }}</p>
         </div>
       </div>
 
-      <div class="card">
-        <div class="card-head"><div><h2>电量</h2>
-          <p>{{ battery?.modelName || battery?.family || '接收器 / 发射器（只读读取，不发送设置命令）' }}<span v-if="battery?.productId" class="mono"> · 2ca3:{{ battery.productId.toString(16).padStart(4,'0') }}</span></p></div>
-          <button class="small cyan-btn" :disabled="batteryReading" @click="readBatteryNow(true)">{{ batteryReading ? '读取中…' : '读取电量' }}</button></div>
-        <template v-if="battery?.ok">
-          <div class="batt-row">
-            <span class="batt-name">接收器</span>
-            <template v-if="battery.receiver">
-              <div class="battbar"><div :style="{width:battWidth(battery.receiver)+'%',background:battColor(battery.receiver.gauge)}"></div></div>
-              <b :style="{color:battColor(battery.receiver.gauge)}">{{ battLabel(battery.receiver) }}</b>
-              <span class="muted small">协议记录未完全确认</span>
-            </template>
-            <span v-else class="muted small">{{ battery.receiverNote }}</span>
-          </div>
-          <div class="batt-row" v-for="tx in battery.transmitters" :key="tx.unit">
-            <span class="batt-name">发射器 {{ tx.unit }}</span>
-            <template v-if="tx.gauge">
-              <div class="battbar"><div :style="{width:battWidth(tx)+'%',background:battColor(tx.gauge)}"></div></div>
-              <b :style="{color:battColor(tx.gauge)}">{{ battLabel(tx) }}</b>
-            </template>
-            <span v-else class="muted small">电量未读到{{ battery.protocol==='v1' ? '（旧固件状态帧无电量字段）' : '' }}</span>
-          </div>
-          <p v-if="battery.txNote" class="amber-text small">{{ battery.txNote }}</p>
-          <p v-if="batteryNotice" class="amber-text small">{{ batteryNotice }}</p>
-          <p class="muted small">电量为 7 档粗粒度（1 档满电、6 档低电量警告、7 档即将关机），百分比为估算。读取于 {{ timeShort(battery.at) }}，点“刷新设备”会一起重读；每 5 分钟自动重读最新电量（不实时更新），任一电量低于 20%（6/7 档约 17% 或 7/7 档即将关机）且未充电时发系统通知，同一档位只通知一次。</p>
+      <!-- 电量紧凑小行：不占大卡片，保证开始录音后输入波形同屏可见；详细说明放悬停 title -->
+      <div class="batt-strip" :title="batteryTitle">
+        <svg class="batt-icon" viewBox="0 0 32 16" width="32" height="16" aria-hidden="true"><rect x="1" y="2.5" width="26" height="11" rx="3.5" fill="none" :stroke="tx1 ? battColor(tx1Pct) : '#9aa3b2'" stroke-width="1.6"/><rect x="28.5" y="5.5" width="2.5" height="5" rx="1" :fill="tx1 ? battColor(tx1Pct) : '#9aa3b2'"/><rect v-if="tx1" x="3" y="4.5" width="22" height="7" rx="2" :fill="battColor(tx1Pct)" :style="{transform:`scaleX(${Math.max(tx1Pct,4)/100})`,transformOrigin:'3px 8px'}"/><path v-if="tx1?.charging" d="M16.5 3.5 12 9h3l-1.5 3.5L18 7h-3z" fill="#fff" stroke="rgba(0,0,0,.25)" stroke-width=".5"/></svg>
+        <template v-if="battery?.ok && tx1">
+          <span class="batt-chip">发射器1电量 <b :style="{color:battColor(tx1Pct)}">{{ tx1Pct }}%</b><span v-if="tx1.charging" class="green-text">充电中</span><span v-else-if="tx1.gauge>=6" class="red-text">请充电</span></span>
+          <span class="muted small">读取于 {{ timeShort(battery.at) }}</span>
         </template>
-        <p v-else class="muted small">{{ batteryReading ? '正在读取接收器状态推送…' : (battery?.message || '尚未读取。接收器用 USB 线连电脑后，点“读取电量”或“刷新设备”。') }}</p>
+        <span v-else class="muted small batt-note">{{ batteryReading ? '正在读取…' : (battery?.ok ? (battery.txNote || '未读到发射器1电量（发射器开机配对后重新打开 App 读取）') : (battery?.message || '打开 App 时自动读取电量')) }}</span>
       </div>
+      <p v-if="batteryNotice" class="amber-text small" style="margin:0">{{ batteryNotice }}</p>
 
       <div class="actions">
         <div class="row">
@@ -206,12 +185,13 @@
           <p class="mono muted small">{{ row.path }}</p>
         </div>
         <hr>
-        <p class="muted small">以上录音、异常恢复、缓存和图片均使用本跨平台版自己的目录（DJI麦克风检测-跨平台版 / com.guoyuan.dji-mic-check），不使用原 Swift 版的目录。实时波形和频段图在内存中绘制，不生成图片文件。</p>
+        <p class="muted small">录音、异常恢复、缓存和图片都在 DJIMicTool 目录（Application Support/DJIMicTool、Library/Caches/DJIMicTool）。实时波形和频段图在内存中绘制，不生成图片文件。</p>
       </div>
     </section>
   </main>
   <audio ref="audio" @timeupdate="onTimeUpdate" @loadedmetadata="onDuration" @durationchange="onDuration" @ended="onEnded"></audio>
   <div v-if="modal" class="modal-mask"><div class="modal"><h4>操作结果</h4><p style="white-space:pre-line">{{ modal }}</p><button class="small cyan-btn" @click="modal=''">好</button></div></div>
+  <div v-if="lowBatteryModal" class="modal-mask"><div class="modal"><h4>⚠ DJI 麦克风电量低</h4><p style="white-space:pre-line">{{ lowBatteryModal }}</p><button class="small cyan-btn" @click="lowBatteryModal=''">知道了</button></div></div>
   <div v-if="confirmClear" class="modal-mask"><div class="modal">
     <h4>将当前录音目录里的音频文件移到废纸篓？</h4>
     <p style="white-space:pre-line">目录：{{ dir }}
@@ -238,7 +218,7 @@ function openUpdateDownload() { if (updateUrl.value) window.open(updateUrl.value
 const api = window.api
 const page = ref(0), running = ref(false), recording = ref(false), awaiting = ref(false), recSeconds = ref(0)
 const micName = ref(''), usbName = ref(''), permissionState = ref('prompt'), deviceScanAt = ref(0)
-const battery = ref(null), batteryReading = ref(false), batteryNotice = ref('')
+const battery = ref(null), batteryReading = ref(false), batteryNotice = ref(''), lowBatteryModal = ref('')
 const error = ref(''), recordingNotice = ref(''), deviceRefreshNotice = ref(''), modal = ref(''), refreshingDevices = ref(false)
 const files = ref([]), count = ref(0), dir = ref(''), storage = ref([]), storageUpdatedAt = ref(0)
 const storageNotice = ref(''), refreshingStorage = ref(false), listUpdatedAt = ref(0)
@@ -373,18 +353,31 @@ async function enumerateDJI() {
   return { inputs, dji: inputs.find(d => isDJI(d.label)) || null }
 }
 // ---- 电量（只读：WebUSB 被动读接收器状态推送，见 dji-battery.js 协议说明）----
-const battColor = g => g >= 6 ? '#c73340' : g === 5 ? '#ab660a' : '#21854f'
-const battWidth = x => x.approx != null ? Math.max(4, x.approx) : 4
-const battLabel = x => (x.gauge >= 7 ? '即将关机' : `≈${x.approx}%`)
-  + ` · ${x.gauge}/7 档` + (x.charging ? ' · 充电中' : '') + (x.gauge === 6 ? ' · 低电量' : '')
-// 低电量系统通知：低于 20% 即 6/7 档（约 17%）或 7/7 档（即将关机）。
-// 同一设备同一档位只通知一次，档位变差（6→7）再通知；回升到 5 档以上或开始充电后重置。
+// 只显示发射器1：图标填充+百分比，颜色按百分比变（>=80 绿满 / 50-79 黄绿 / 30-49 橙 / 21-29 橙红 / <=20 红）
+const tx1 = computed(() => battery.value?.transmitters?.find(t => t.unit === 1 && t.gauge) || battery.value?.transmitters?.find(t => t.gauge) || null)
+const tx1Pct = computed(() => tx1.value?.approx ?? 0)
+// 7档7色（100/7≈14.3%一档）：1深绿 2绿 3黄绿 4黄 5橙 6橙红 7红
+const BATT_COLORS = ['#15803d','#22c55e','#84cc16','#eab308','#f97316','#ea580c','#dc2626']
+const battColor = pct => BATT_COLORS[Math.min(6, Math.max(0, 7 - Math.ceil(pct / (100/7))))] || '#dc2626'
+const batteryTitle = computed(() => {
+  const b = battery.value
+  const head = (b?.modelName || b?.family || '发射器1电量（只读读取，不发送设置命令）')
+    + (b?.productId ? ` · 2ca3:${b.productId.toString(16).padStart(4,'0')}` : '')
+  const notes = [b?.receiverNote, b?.txNote].filter(Boolean).join('；')
+  return head + (notes ? '。' + notes : '')
+    + '。协议只有 7 档粗粒度、没有更细的百分比字段，所以显示的百分比是估算值，按 100/7≈14.3% 一档，只会出现在 100/86/71/57/43/29/14 这几个数上，每掉一档约 14%，不会 1% 慢慢掉；这是发射器上报的粒度，不是刷新慢。只在打开/唤回 App 时读取，不定时刷新、不用手动点；29%（第6档）/14%（第7档）且未充电时，前台弹框、后台发系统通知。'
+})
+// 低电量提醒：29%（6档，官方低电量警告）/14%（7档，即将关机）且未充电时提醒。
+// App 在前台（窗口可见且聚焦）弹框；后台/未聚焦发系统通知。同一档位只提醒一次，
+// 29%→14% 变差再提醒；回升到 43% 以上、开始充电或设备断开后重置。
 const lowBatteryNotified = new Map()
-let batteryBusy = false, batteryPollTimer = null
-const isLowBattery = x => !!x?.gauge && !x.charging && (x.gauge >= 7 || (x.approx != null && x.approx < 20))
+let batteryBusy = false
+const isLowBattery = x => !!x?.gauge && !x.charging && x.gauge >= 6
+const appInForeground = () => document.visibilityState === 'visible' && document.hasFocus()
+const lowBatteryBody = items => items.map(x => `发射器1电量 ${x.approx}%${x.gauge >= 7 ? '，即将关机' : ''}`).join('，') + '，请及时充电。'
 async function sendLowBatteryNotification(items) {
   const title = 'DJI 麦克风电量低'
-  const body = items.map(x => `${x.name} ${x.gauge >= 7 ? '即将关机' : `约 ${x.approx}%`}（${x.gauge}/7 档）`).join('，') + '，请及时充电。'
+  const body = lowBatteryBody(items)
   try {
     if (api?.notify) { // 主进程 Electron Notification（可靠路径）
       const r = await api.notify(title, body)
@@ -402,15 +395,13 @@ async function sendLowBatteryNotification(items) {
     } else throw new Error('当前环境不支持系统通知')
     batteryNotice.value = `已发送系统通知：${body}`
   } catch (e) {
-    batteryNotice.value = `电量低于 20%，但系统通知发送失败：${e.message}。请确认系统设置→通知中允许 DJI麦克风检测，并使用含通知通道的最新打包版。`
+    batteryNotice.value = `电量低，但系统通知发送失败：${e.message}。请确认系统设置→通知中允许 DJI麦克风检测，并使用含通知通道的最新打包版。`
   }
 }
 function checkLowBattery(b) {
   if (!b?.ok) return
-  const units = [
-    ...(b.receiver ? [{ key: 'receiver', name: '接收器', ...b.receiver }] : []),
-    ...(b.transmitters || []).filter(tx => tx.gauge).map(tx => ({ key: `tx-${tx.unit}`, name: `发射器 ${tx.unit}`, ...tx })),
-  ]
+  const units = (b.transmitters || []).filter(tx => tx.unit === 1 && tx.gauge)
+    .map(tx => ({ key: 'tx-1', name: '发射器1', ...tx }))
   const present = new Set(units.map(u => u.key))
   for (const k of [...lowBatteryNotified.keys()]) if (!present.has(k)) lowBatteryNotified.delete(k)
   const newly = []
@@ -420,7 +411,9 @@ function checkLowBattery(b) {
     if (prev == null || u.gauge > prev) newly.push(u)
     lowBatteryNotified.set(u.key, u.gauge)
   }
-  if (newly.length) sendLowBatteryNotification(newly)
+  if (!newly.length) return
+  if (appInForeground()) { lowBatteryModal.value = lowBatteryBody(newly); batteryNotice.value = '' }
+  else sendLowBatteryNotification(newly)
 }
 async function readBatteryNow(allowRequest, silent = false) {
   if (batteryBusy) return
@@ -445,7 +438,7 @@ async function refreshDevices(show) {
     usbName.value = dji ? dji.label : ''
     deviceScanAt.value = Date.now()
     await queryPermission()
-    await readBatteryNow(!!show) // 刷新设备时一起读电量；手动刷新才允许弹设备选择/授权
+    if (show) await readBatteryNow(true) // 首次 USB 授权需用户手势，借刷新设备点击完成；之后打开 App 自动读
     if (show) {
       const t = new Date().toLocaleTimeString('zh-CN', { hour12: false })
       const unlabeled = inputs.length && inputs.every(d => !d.label)
@@ -808,50 +801,51 @@ onMounted(async () => {
   normalizeSettings()
   applyState(await api.list())
   await refreshDevices(false)
-  // 电量不实时更新：每 5 分钟静默重读一次最新电量（allowRequest=false，未授权不弹窗打扰）；
-  // 手动点菜单栏“刷新设备”/“读取电量”立即读最新。低电量在 checkLowBattery 里发系统通知
-  batteryPollTimer = setInterval(() => { readBatteryNow(false, true) }, 5 * 60 * 1000)
+  // 电量只在打开 App 时读一次已授权设备，不定时刷新、不用手动点。
+  // requestDevice 需用户手势、打开时调用会被 Chromium 拒绝，故首次 USB 授权借“刷新设备”点击完成一次，之后打开自动读。
+  // 从 Dock 唤回隐藏窗口时主进程发 dji:window-shown，再读一次；旧打包版无此通道时靠下次打开。
+  await readBatteryNow(false)
+  api?.onWindowShown?.(() => { readBatteryNow(false) })
   nextTick(drawWave)
 })
-onBeforeUnmount(() => { clearInterval(batteryPollTimer); cleanupCapture(); stopPlayback() })
+onBeforeUnmount(() => { cleanupCapture(); stopPlayback() })
 </script>
 <style>
 *{box-sizing:border-box}body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:#1f293d;background:linear-gradient(135deg,#fafdff,#f0f2fa)}
-.app{min-height:100vh}header{display:flex;align-items:center;gap:15px;padding:22px 26px 8px}
-.logo{width:58px;height:58px;border-radius:15px;background:#262e5c;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
-.logo b{font-size:19px;font-weight:900;letter-spacing:-1.2px}
-h1{font-size:25px;margin:0}.titles p{margin:4px 0 0;color:#5e6b82;font-size:13px}.spacer{flex:1}
-.sound-pill i{width:8px;height:8px;border-radius:50%;background:#9aa3b2;display:inline-block}.tabs{display:flex;align-items:center;gap:4px;padding:6px 26px 0;border-bottom:1px solid #dbe0f0}
-.tabs button{border:0;background:transparent;padding:9px 18px;font-size:14px;color:#5e6b82;cursor:pointer;border-radius:10px 10px 0 0}
+.app{min-height:100vh}header{display:flex;align-items:center;gap:11px;padding:12px 26px 4px}
+.logo{width:46px;height:46px;border-radius:12px;background:#000;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;flex:none}
+.logo b{font-size:15px;font-weight:900;letter-spacing:-.5px;line-height:1.1}
+h1{font-size:19px;margin:0}.titles p{margin:2px 0 0;color:#5e6b82;font-size:11px}.spacer{flex:1}
+.sound-pill i{width:8px;height:8px;border-radius:50%;background:#9aa3b2;display:inline-block}.tabs{display:flex;align-items:center;gap:4px;padding:2px 26px 0;border-bottom:1px solid #dbe0f0}
+.tabs button{border:0;background:transparent;padding:6px 16px;font-size:13px;color:#5e6b82;cursor:pointer;border-radius:10px 10px 0 0}
 .tabs button.active{background:#fefeff;color:#146e9e;font-weight:700;box-shadow:0 -1px 4px rgba(30,40,80,.08)}
-main{padding:24px}.page{max-width:960px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
-.card{background:#fefeff;border:1px solid #dbe0f0;border-radius:16px;padding:19px}
-.status-grid{display:flex;gap:13px}.status{flex:1;display:flex;flex-direction:column;gap:4px;padding:14px;border-radius:13px;min-height:112px}
-.status-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:7px}
-.sicon{font-size:15px;font-weight:600}.dot{width:7px;height:7px;border-radius:50%;display:inline-block}
-.status small{color:#5e6b82;font-size:11px}.status b{font-size:16px}.status p{margin:0;color:#5e6b82;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+main{padding:8px 24px 14px}.page{max-width:960px;margin:0 auto;display:flex;flex-direction:column;gap:8px}
+.card{background:#fefeff;border:1px solid #dbe0f0;border-radius:14px;padding:10px 14px}
+.status-grid{display:flex;gap:8px}.status{flex:1;display:flex;flex-direction:column;gap:0;padding:6px 10px;border-radius:11px;min-height:0}
+.status-head{display:flex;justify-content:space-between;align-items:center;gap:8px}.dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+.status small{color:#5e6b82;font-size:10px;line-height:1.25}.status b{font-size:12.5px;line-height:1.3}.status p{margin:0;color:#5e6b82;font-size:9.5px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .disclosure{padding:16px;border-radius:15px}.disclosure summary{cursor:pointer;font-weight:600;font-size:14px;color:#146e9e}
 .disclosure.amber-border summary{color:#ab660a}.cyan-border{border-color:rgba(20,110,158,.16)}.amber-border{border-color:rgba(171,102,10,.16)}
 .params{margin-top:10px}.params>div{display:flex;gap:12px;padding:2px 0;font-family:ui-monospace,Menlo,monospace;font-size:11px}
 .params span{color:#5e6b82;width:80px;flex:none}
 .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.row.tight{gap:8px}
 button{font-family:inherit;cursor:pointer}button:disabled{opacity:.45;cursor:default}
-.big{width:172px;height:43px;border:0;border-radius:10px;color:#fff;font-size:13px;font-weight:600}
+.big{width:172px;height:38px;border:0;border-radius:10px;color:#fff;font-size:13px;font-weight:600}
 .big.green{background:#21854f}.big.red{background:#c73340}
 .tab-refresh{height:auto;margin-left:10px;margin-bottom:6px;padding:7px 14px}.refresh{height:43px;border:0;border-radius:10px;background:#dee6f2;color:#146e9e;padding:0 12px;font-size:12px}
 .small{border:1px solid #dbe0f0;background:#fff;border-radius:8px;padding:6px 12px;font-size:12px}
 .cyan-btn{color:#146e9e}.green-btn{color:#21854f}.orange-btn{border:0;background:#c74f1c;color:#fff;border-radius:8px;padding:8px 14px}
 .card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
-h2{font-size:17px;margin:0}h3{font-size:15px;margin:0 0 10px}.card-head h3{margin:0}
-.card-head p{color:#5e6b82;font-size:12px;margin:4px 0}
-.sound-pill{display:flex;gap:7px;align-items:center;border-radius:999px;padding:8px 12px;font-size:13px;font-weight:600}
-.wave{width:100%;height:108px;background:#e8f0fa;border-radius:11px;margin-top:16px}
-.level-row{display:flex;gap:20px;margin-top:16px}.level-main{flex:1}.between{display:flex;justify-content:space-between;align-items:center}
+h2{font-size:15px;margin:0}h3{font-size:15px;margin:0 0 10px}.card-head h3{margin:0}
+.card-head p{color:#5e6b82;font-size:11px;margin:2px 0}
+.sound-pill{display:flex;gap:6px;align-items:center;border-radius:999px;padding:5px 10px;font-size:12px;font-weight:600}
+.wave{width:100%;height:78px;background:#e8f0fa;border-radius:10px;margin-top:7px}
+.level-row{display:flex;gap:20px;margin-top:8px}.level-main{flex:1}.between{display:flex;justify-content:space-between;align-items:center}
 .levelbar{height:8px;background:#dee6f2;border-radius:999px;overflow:hidden;margin:8px 0}
 .levelbar>div{height:100%;background:linear-gradient(90deg,#21854f,#21854f,#ab660a,#c73340);transition:width .08s}
 .peak{text-align:right;max-width:260px;font-size:11px}.mono{font-family:ui-monospace,Menlo,monospace}.small{font-size:11px}
-.bands{display:flex;gap:12px;margin-top:16px}.band{flex:1}.band b{font-size:12px}
-.bandbar{height:6px;background:#dee6f2;border-radius:999px;overflow:hidden;margin:6px 0}
+.bands{display:flex;gap:20px;margin-top:12px}.band{flex:1;display:flex;flex-direction:column;gap:5px}.band b{font-size:12px;line-height:1.35}.band small{line-height:1.45}
+.bandbar{height:6px;background:#dee6f2;border-radius:999px;overflow:hidden;margin:1px 0}
 .bandbar>div{height:100%;transition:width .08s}
 .muted{color:#5e6b82}.cyan-text{color:#146e9e}.red-text{color:#c73340}.amber-text{color:#ab660a}
 .green-text{color:#21854f}.purple-text{color:#6b4fb0}
@@ -867,9 +861,9 @@ h2{font-size:17px;margin:0}h3{font-size:15px;margin:0 0 10px}.card-head h3{margi
 .setting select{max-width:360px;flex:1}
 select,input:not([type=range]):not([type=checkbox]){border:1px solid #c9d2e4;border-radius:8px;padding:7px 10px;background:#fff;color:#1f293d}
 .cleanup-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px;max-width:760px;margin:6px auto 0;align-items:stretch}.cleanup-grid>*{width:100%;min-height:38px}.cleanup-grid button,.cleanup-grid select{height:38px}.cleanup-label{display:flex;align-items:center;justify-content:center}.cleanup-notice{text-align:center;margin:12px 0 0}.storage-row{margin:10px 0}.storage-row p{word-break:break-all;margin:4px 0 0}hr{border:0;border-top:1px solid #dbe0f0;margin:6px 0}
-.batt-row{display:flex;align-items:center;gap:12px;margin:10px 0}.batt-name{width:76px;flex:none;font-size:13px;font-weight:600}
-.battbar{flex:1;max-width:320px;height:10px;background:#dee6f2;border-radius:999px;overflow:hidden}
-.battbar>div{height:100%;border-radius:999px;transition:width .2s}
+.batt-strip{display:flex;align-items:center;gap:9px;flex-wrap:wrap;background:#fefeff;border:1px solid #dbe0f0;border-radius:11px;padding:4px 10px;font-size:13px;color:#1c2438}
+.batt-icon{flex:none}.batt-chip{display:inline-flex;align-items:center;gap:6px;color:#1c2438;white-space:nowrap}
+.batt-note{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
 .modal-mask{position:fixed;inset:0;background:rgba(20,28,50,.35);display:flex;align-items:center;justify-content:center;z-index:10}
 .modal{background:#fff;border-radius:16px;padding:26px 34px;text-align:center;box-shadow:0 12px 40px rgba(0,0,0,.18);max-width:520px}
 </style>

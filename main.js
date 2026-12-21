@@ -1,5 +1,6 @@
-// DJI麦克风检测 Electron 主进程
-// 存储目录用跨平台版自己的目录（DJI麦克风检测-跨平台版），不与原 Swift 版共用，避免串数据。
+// DJIMicTool（大疆麦克风Mini）Electron 主进程
+// 存储统一 DJIMicTool：Application Support/DJIMicTool（recordings/recovery/images）+ Library/Caches/DJIMicTool。
+// 旧目录（DJI麦克风检测-跨平台版/录音等）首次启动自动迁移设置与文件。appId 保持不变以保留麦克风权限记录。
 // 保存/删除录音时在同一操作内原子增减录音目录占用并返回；手动刷新才全目录扫描纠偏。
 const { app, BrowserWindow, ipcMain, dialog, shell, session, Notification } = require('electron')
 const path = require('path'), fs = require('fs'), os = require('os')
@@ -10,21 +11,68 @@ let win
 let storageCache = null // [{title,path,bytes}]，手动刷新前不全扫
 let storageUpdatedAt = null
 
-// 不能用 app.getPath('userData')：productName 与原 Swift 版同名，会落进原版目录。
-const supportDir = () => path.join(app.getPath('appData'), 'DJI麦克风检测-跨平台版')
-const defaultRecDir = () => path.join(supportDir(), '录音')
-const recoveryDir = () => path.join(supportDir(), '异常录音恢复')
-const imageDir = () => path.join(supportDir(), '图片')
-const cacheDir = () => path.join(app.getPath('cache'), 'com.guoyuan.dji-mic-check')
-const settingsFile = () => path.join(supportDir(), 'dji-settings.json')
+const supportDir = () => path.join(app.getPath('appData'), 'DJIMicTool')
+// Electron userData 也统一到 DJIMicTool（旧默认 dji-mic-tool 残留 Local Storage/缓存）；
+// 一次性复制 Local Storage，旧目录保留备份，marker 防重复。appId 不改保麦克风权限。
+function migrateUserData() {
+  const dir = supportDir(), marker = path.join(dir, '.user-data-migrated.json')
+  try { fs.mkdirSync(dir, { recursive: true }) } catch {}
+  try { app.setPath('userData', dir) } catch {}
+  if (fs.existsSync(marker)) return
+  for (const name of ['dji-mic-tool', 'dji-mic-check']) {
+    try { const src = path.join(app.getPath('appData'), name, 'Local Storage'), dst = path.join(dir, 'Local Storage')
+      if (fs.existsSync(src) && !fs.existsSync(dst)) fs.cpSync(src, dst, { recursive: true }) } catch {}
+  }
+  try { fs.writeFileSync(marker, JSON.stringify({ migratedAt: new Date().toISOString() })) } catch {}
+}
+migrateUserData()
+const defaultRecDir = () => path.join(supportDir(), 'recordings')
+const recoveryDir = () => path.join(supportDir(), 'recovery')
+const imageDir = () => path.join(supportDir(), 'images')
+const cacheDir = () => path.join(app.getPath('cache'), 'DJIMicTool')
+const settingsFile = () => path.join(supportDir(), 'settings.json')
+const legacySupportDir = () => path.join(app.getPath('appData'), 'DJI麦克风检测-跨平台版')
+// 旧路径 -> 新路径（旧支持目录内的子目录映射到英文名；目录外路径原样保留）
+function remapLegacyPath(p) {
+  if (!p) return p
+  const legacy = legacySupportDir()
+  if (p === legacy) return supportDir()
+  if (p.startsWith(legacy + path.sep)) {
+    const rest = p.slice(legacy.length + 1)
+    const map = { '录音': 'recordings', '异常录音恢复': 'recovery', '图片': 'images' }
+    const first = rest.split(path.sep)[0]
+    return path.join(supportDir(), map[first] || first, ...rest.split(path.sep).slice(1))
+  }
+  return p
+}
+function migrateLegacy() {
+  try {
+    const legacy = legacySupportDir()
+    if (!fs.existsSync(legacy)) return
+    for (const [oldName, newDir] of [['录音', defaultRecDir()], ['异常录音恢复', recoveryDir()], ['图片', imageDir()]]) {
+      const oldDir = path.join(legacy, oldName)
+      if (!fs.existsSync(oldDir)) continue
+      fs.mkdirSync(newDir, { recursive: true })
+      for (const f of fs.readdirSync(oldDir)) {
+        const dst = path.join(newDir, f)
+        if (!fs.existsSync(dst)) fs.copyFileSync(path.join(oldDir, f), dst)
+      }
+    }
+  } catch {}
+}
 
 let settings = { recordingDirectory: '', managedDirectories: [], retentionDays: 7 }
 function loadSettings() {
-  try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) } } catch {}
+  migrateLegacy()
+  let raw = null
+  try { raw = fs.readFileSync(settingsFile(), 'utf8') } catch {}
+  if (raw == null) { try { raw = fs.readFileSync(path.join(legacySupportDir(), 'dji-settings.json'), 'utf8') } catch {} }
+  try { if (raw) settings = { ...settings, ...JSON.parse(raw) } } catch {}
   const isSwiftDir = p => /DJI ?麦克风检测([/\\]|$)/.test(p || '') && !/跨平台版/.test(p || '')
+  settings.recordingDirectory = remapLegacyPath(settings.recordingDirectory)
   if (!settings.recordingDirectory || isSwiftDir(settings.recordingDirectory))
     settings.recordingDirectory = defaultRecDir()
-  settings.managedDirectories = (settings.managedDirectories || []).filter(p => !isSwiftDir(p))
+  settings.managedDirectories = [...new Set((settings.managedDirectories || []).map(remapLegacyPath).filter(p => !isSwiftDir(p)))]
   if (!settings.managedDirectories.includes(settings.recordingDirectory))
     settings.managedDirectories.push(settings.recordingDirectory)
 }
@@ -55,17 +103,14 @@ function dirSize(dir) {
 function scanStorage() {
   ensureDirs()
   const rows = [
-    { title: '录音目录（跨平台版）', path: recDir(), bytes: dirSize(recDir()) },
-    { title: '异常录音恢复副本（跨平台版）', path: recoveryDir(), bytes: dirSize(recoveryDir()) },
+    { title: '录音目录', path: recDir(), bytes: dirSize(recDir()) },
+    { title: '异常录音恢复副本', path: recoveryDir(), bytes: dirSize(recoveryDir()) },
     ...settings.managedDirectories
       .filter(p => p !== recDir())
       .map(p => ({ title: '以前使用的录音目录', path: p, bytes: dirSize(p) })),
-    { title: '应用缓存（跨平台版）', path: cacheDir(), bytes: dirSize(cacheDir()) },
-    { title: '应用图片（跨平台版）', path: imageDir(), bytes: dirSize(imageDir()) },
+    { title: '应用缓存', path: cacheDir(), bytes: dirSize(cacheDir()) },
+    { title: '应用图片', path: imageDir(), bytes: dirSize(imageDir()) },
   ]
-  const icon = path.join(__dirname, 'build', 'icon.png')
-  if (fs.existsSync(icon))
-    rows.push({ title: 'App 图标（应用资源）', path: icon, bytes: fs.statSync(icon).size })
   storageCache = rows
   storageUpdatedAt = Date.now()
   return rows
@@ -132,12 +177,16 @@ function startHotReload() {
 }
 let quitting = false
 function createWindow() {
-  if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); return win }
+  if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); win.webContents.send('dji:window-shown'); return win }
   const w = new BrowserWindow({
     width: 900, height: 760, backgroundColor: '#f0f2fa',
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
+    // 窗口/任务栏图标（Windows/Linux 与开发运行）；macOS Dock/Finder 图标由打包的 icon.icns 决定
+    icon: path.join(__dirname, 'build', 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
   })
   win = w
+  // macOS 点 X 只隐藏窗口、App 后台常驻（渲染进程活着，唤回时重读电量）；真正退出走 Cmd+Q。
+  w.on('close', e => { if (process.platform === 'darwin' && !quitting) { e.preventDefault(); w.hide() } })
   w.on('closed', () => { if (win === w) win = null })
   const curDist = fs.existsSync(extDist) ? extDist : distFile
   w.loadFile(curDist)
@@ -168,7 +217,7 @@ app.on('before-quit', () => { quitting = true })
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
 app.on('activate', () => { if (!quitting) createWindow() })
 
-// 低电量系统通知：渲染进程判定低于 20% 后经此通道发 macOS/Windows 系统通知，点通知唤回窗口。
+// 低电量系统通知：渲染进程判定 29%/14% 且 App 在后台时经此通道发系统通知，点通知唤回窗口。
 ipcMain.handle('dji:notify', (_e, title, body) => {
   if (!Notification.isSupported()) return { ok: false, error: '当前系统不支持通知' }
   try {
@@ -181,6 +230,17 @@ ipcMain.handle('dji:notify', (_e, title, body) => {
     n.show()
     return { ok: true }
   } catch (e) { return { ok: false, error: e.message } }
+})
+// 全局/业务错误日志：渲染进程 src/main.js 未捕获异常弹框后经此追加写支持目录 client-error.log（append-only）。
+// 主进程+preload 改动，需重新打包一次进包；旧打包版无此通道时渲染层降级 console，弹框仍显示。
+ipcMain.handle('dji:client-error', (_e, payload) => {
+  try {
+    fs.mkdirSync(supportDir(), { recursive: true })
+    const p = path.join(supportDir(), 'client-error.log')
+    const line = `[${String(payload?.at || new Date().toISOString())}] [${String(payload?.source || 'unknown').slice(0, 80)}] ${String(payload?.message || '未知错误').slice(0, 2000)}\n${String(payload?.stack || '').slice(0, 8000)}\n`
+    fs.appendFileSync(p, line)
+    return { ok: true, path: p }
+  } catch (e) { console.error('client-error 日志写入失败', e); return { ok: false, error: e.message } }
 })
 ipcMain.handle('dji:list', () => state())
 ipcMain.handle('dji:refresh', () => {

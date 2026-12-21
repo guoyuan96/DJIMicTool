@@ -73,3 +73,37 @@
 ## 2026-12-21 版本号/检查更新/DMG
 - 此前有版本号但界面不显示、无检查更新、DMG 产物名不带版本且无发布配置。现界面显示 v1.0.0，手动检查更新查 `guoyuan96/DJIMicCheck` Releases（私有/无 Release 时 404 如实提示），DMG 配置补齐。单测补版本号比对与 404/新版/最新版判定（假 fetch）。
 - 2026-12-21 改名 DJIMicTool：文件夹/仓库/热更新路径/检查更新同步改名，旧名仅保留在本日志历史条目与原 Swift 工程图标文件名中；appId/缓存目录不改。主进程路径改动需打包一次。
+
+## 2026-12-21 DJI生成App没图标
+- 现象：打包生成的桌面 App 图标不显示。
+- 排查：桌面源码 build/icon.png 在（1024x1024，52876B），打包产物 Contents/Resources/icon.icns 在（141365B，含 ic11/ic12/ic07/ic08/ic13/ic09/ic14/ic10 全尺寸），Info.plist CFBundleIconFile=icon.icns。图标文件与配置本身完整，显示异常为 macOS IconServices/Finder 图标缓存未刷新（cp -R 覆盖同 bundleId/同版本旧 App 时常见）。
+- 修复：源码新增 build/icon.icns（由 icon.png 生成多尺寸），package.json build.mac.icon 改指 build/icon.icns 并加入 files，删除过时 _iconNote；新增单测校验 icns 存在/魔数/大小与 mac.icon 配置。重新打包后若仍显示旧图标，执行 touch App + lsregister 刷新或改版本号。
+
+## 2026-12-21 图标复核 + 启动自检 + 全局错误弹框
+- 图标复核（补充上条）：VM 与桌面 `build/icon.png` 字节一致（52876B，md5 21cb316626fe64db225c43f6d07a2f1d，1024x1024 黑底 DJI 图）；桌面 `~/Desktop/DJI麦克风检测.app` 与 `release/mac-arm64/` 产物内 `Contents/Resources/icon.icns` 均在（141365B），解析 ic10 为 1024 PNG 且与源 icon.png 字节一致，Info.plist `CFBundleIconFile=icon.icns`。即 electron-builder 配置（files 含 build/icon、mac.icon 路径、中文 productName）无问题、icns 生成成功；「没图标」根源是 cp -R 覆盖同 bundleId/同版本旧 App 后 macOS Finder/Dock 图标缓存未刷新，不是缺文件。已按上条新增 build/icon.icns 并改 mac.icon 指向它，本次另补 linux.icon、BrowserWindow icon（win/linux/开发运行窗口图标）、删除 README 过时「蓝底占位图」说明。打包后仍不显示时：先 Cmd+Q，`touch ~/Desktop/DJI麦克风检测.app`，必要时 `/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f ~/Desktop/DJI麦克风检测.app && killall Finder Dock`。
+- 启动自检：新增 `scripts/render-check.cjs` + `npm run test:render`（跨平台启动器，Linux 无 DISPLAY 自动 xvfb-run，show:false/backgroundThrottling:false 加载 renderer-dist，stub window.api，断言关键文字/非空白/无全局错误弹框，失败 exit 非 0）。VM 实跑 PASS（DOM 含 DJI 无线麦克风检测/USB 接收器/电量/刷新设备/开始录音）；npm test 10/10 过，npm run build 过。
+- 全局错误弹框：此前无日志机制（只有 console.error）。`src/main.js` 加 try/catch mount + error/unhandledrejection + Vue errorHandler，未捕获异常弹 DOM 全局框并写 log；新增主进程 `dji:client-error` IPC + preload `api.clientError`，追加写支持目录 client-error.log；业务错误只写 log 不弹全局框。负向验证：无 api 时 overlay 正确弹出「程序出错」。主进程/preload 改动需打包一次；界面热更新同步 renderer-dist 即可先行（旧包日志降级 console）。
+
+## 2026-12-21 电量大卡片挤掉输入波形
+- 现象：电量大 DIV 卡片占高，点开始录音后看不到下方输入波形。
+- 修复：改为紧凑小行（电池图标+小电量条+百分比+读取时间+按钮），详细说明移悬停 title；单测新增 battery compact strip 回归（11/11），渲染测试 PASS。真机热更新后波形同屏待用户确认。
+
+## 2026-12-21 电量显示与布局（用户反馈）
+- 现象：电量绿条+1/7 档看不懂、接收器不可读占位、百分比长时间不动后一次掉二三十；USB 卡与标题过大，输入波形低/中/高频看不完整；左上角蓝图标与 App 黑图标不一致。
+- 根源：协议电量是 3-bit 7 档（1=满、7=即将关机），无精确百分比字段，估算值每档约 17% 跳变，非刷新慢；原 5 分钟静默刷新更显迟钝。
+- 修复：只显示发射器1图标+百分比（颜色分段、充电闪电保留），30 秒静默刷新，悬停说明写清 7 档跳变原因；标题改大疆麦克风Mini、黑图标、三卡与波形卡缩小（截图验证 900x760 低/中/高频底边 699px < 窗口 732px）。
+- 存储统一 DJIMicTool 并迁移旧设置；Swift 原版与旧残留目录移回收站（用户确认录音不要）。
+
+## 2026-12-21 图标仍不显示深查 + 电量100/7七档七色
+- 真机实查：桌面上已无 DJI麦克风检测.app（只有 DJIMicTool/release/mac-arm64 里的包），此前 touch/lsregister 刷的是不存在的桌面路径，所以一直没效果。release 包内 icon.icns 104401B 完整、Info.plist CFBundleIconFile=icon.icns、bundle com.guoyuan.dji-mic-check、版本1.0.0。已把 release 包复制回桌面。
+- 电量改100/7≈14.3%一档：100/86/71/57/43/29/14，七档七色深绿→红；第6档起请充电/通知。
+
+## 2026-12-21 电量刷新方式纠正（只打开时读）
+- 此前 30 秒静默轮询 + 手动「读取电量」按钮，用户明确不要：7 档每档约 14%，定时刷无意义。改为只打开/唤回 App 时读一次，删手动按钮与全部电量定时器，刷新设备也不再顺带读电量。
+- 29%/14% 提醒分前后台：前台（visibilityState visible + hasFocus）弹专用低电量框，后台走主进程系统通知；去重/重置逻辑保留。无定时器意味着后台长时间运行不会主动发现掉档，通知只在读取完成时 App 在后台才发，已在 README 写明取舍。
+- 主进程：macOS close 改 hide 后台常驻（此前窗口销毁、渲染进程没了，唤回只能重建），activate/createWindow 发 dji:window-shown 触发重读，backgroundThrottling:false；preload 暴露 onWindowShown。需打包一次。
+
+## 2026-12-21 首页三框图标与频段拥挤
+- 现象：三状态框图标占高，输入波形偏下，低/中/高频数字与下方内容挨太近看不完。
+- 修复：删三框图标保留绿黄红状态点，三框 padding/字号缩小，页面间距收紧波形上提；频段列间距 12→20px、列内 gap 5px、范围行高加大。
+- 验证：单测 15/15、vite build、渲染 PASS；900×760 截图三框高 55px、波形 top 390、频段 bottom 629（内高 732）完整可见。

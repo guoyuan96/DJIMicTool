@@ -12,4 +12,6 @@ contextBridge.exposeInMainWorld('api', {
   clearRecordings: () => ipcRenderer.invoke('dji:clear-recordings'),
   cleanupExpired: days => ipcRenderer.invoke('dji:cleanup-expired', days),
   notify: (title, body) => ipcRenderer.invoke('dji:notify', title, body),
+  clientError: payload => ipcRenderer.invoke('dji:client-error', payload),
+  onWindowShown: cb => ipcRenderer.on('dji:window-shown', () => cb()),
 })

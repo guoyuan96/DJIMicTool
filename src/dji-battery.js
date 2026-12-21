@@ -35,7 +35,8 @@ export const SUPPORTED = {
   0x4115: { iface: 4, alt: 1, family: 'Mic 3 / Mic Mini 2S（四声道模式）' },
 }
 const hex4 = n => '0x' + n.toString(16).padStart(4, '0')
-export const gaugeApprox = g => (g >= 1 && g <= 6) ? Math.round((7 - g) / 6 * 100) : null
+// 100/7≈14.3% 一档：档1=100 2=86 3=71 4=57 5=43 6=29 7=14（档位区间上沿）
+export const gaugeApprox = g => (g >= 1 && g <= 7) ? Math.round((8 - g) / 7 * 100) : null
 
 // ---- CRC-16（反射 0x8408）----
 const CRC_TABLE = (() => {
@@ -165,12 +166,12 @@ export async function readBattery({ allowRequest = false, timeoutMs = 4000 } = {
       if (d) devices = [d]
     } catch (e) {
       return { ...base, message: e.name === 'NotFoundError'
-        ? '未找到 DJI USB 接收器（确认接收器已用 USB 线连电脑后点刷新设备）'
+        ? '未找到 DJI USB 接收器（确认接收器已用 USB 线连电脑后重新打开 App）'
         : `选择 DJI 设备失败：${e.message}` }
     }
   }
   if (!devices.length)
-    return { ...base, message: '尚未授权读取 DJI USB 设备，点“刷新设备”或“读取电量”后重试' }
+    return { ...base, message: '尚未授权读取 DJI USB 设备电量，点一次“刷新设备”授权后，以后打开 App 自动读取' }
   const dev = devices.find(d => SUPPORTED[d.productId])
   if (!dev) {
     const pids = devices.map(d => hex4(d.productId)).join('、')
@@ -211,7 +212,7 @@ export async function readBattery({ allowRequest = false, timeoutMs = 4000 } = {
       if (status && modelName) break
     }
     if (!status)
-      return { ...base, ...info, modelName, message: '已打开接收器控制接口，但超时未收到状态推送，电量未读到（发射器/接收器状态异常时重试刷新）' }
+      return { ...base, ...info, modelName, message: '已打开接收器控制接口，但超时未收到状态推送，电量未读到（发射器/接收器状态异常时重新打开 App 重试）' }
     return { ...base, ...info, modelName, ok: true, ...status, message: '' }
   } catch (e) {
     const hint = /claim|access|busy|in use/i.test(e.message || '')

@@ -12,7 +12,7 @@ npm run pack
 ```
 未签名 App 发给别人会被 Gatekeeper/SmartScreen 拦截，正式分发需签名公证。
 
-> 图标占位：`build/icon.png` 是生成的蓝底白麦克风图，不是原图标。VM 里没有原 `DJIMicCheck.icns`。打包前需从 Mac 原工程 `~/Documents/ChatGPT/DJI麦克风检测/` 拷贝 `DJIMicCheck.icns` 并导出 512×512 PNG 覆盖 `build/icon.png`（详见 package.json 的 `_iconNote` 与 BUG_LOG.md）。
+> 图标：`build/icon.png`（1024x1024 黑底 DJI 麦克风图）+ `build/icon.icns`（多尺寸）；mac 打包 `build.mac.icon=build/icon.icns`，win/linux 用 icon.png。覆盖旧 App 后 Finder/Dock 仍显示旧/无图标是 macOS 图标缓存，`touch ~/Desktop/DJI麦克风检测.app` 后重开 Finder/Dock 或 lsregister 刷新（见 BUG_LOG.md 2026-12-21 图标条）。
 
 ## 功能
 - 设备状态照原版：USB 已枚举/未枚举、音频输入待检测/等待实际声音/收到实际声音/当前无声音、权限待检测/已授权/未授权；刷新设备提示照原版
@@ -54,3 +54,31 @@ npm run pack
 - 发版流程：改代码 → `npm test` 全过 → 升版本号 → 打包真机验证 → 推 GitHub → 打 tag 发 Release 并上传 DMG。
 
 - 2026-12-21 改名：桌面源码文件夹 `dji-mic-check` → `DJIMicTool`，GitHub 仓库 `DJIMicCheck` → `DJIMicTool`；热更新路径、检查更新仓库名、package name 同步。appId 与数据/缓存目录不变。打包：`cd ~/Desktop/DJIMicTool && npm install && npm run pack && cp -R release/mac*/*.app ~/Desktop/ && open ~/Desktop/DJI麦克风检测.app`（先 Cmd+Q）。
+
+- 图标：build/icon.png（1024）+ build/icon.icns，mac 打包 icon 指向 build/icon.icns；覆盖旧 App 后图标不刷新是 macOS 图标缓存，touch/lsregister 或升版本解决。
+
+## 2026-12-21 启动自检 / 全局错误弹框
+- 渲染测试：`npm run build && npm run test:render`（`scripts/render-check.cjs`，跨平台：node 启动自动找 Electron，Linux 无 DISPLAY 自动套 xvfb-run；Electron 以 show:false、backgroundThrottling:false 加载 renderer-dist 并 stub window.api，断言 DOM 含「DJI 无线麦克风检测/USB 接收器/电量/刷新设备/开始录音」、无空白页、无全局错误弹框；失败 exit 非 0 并打印原因）。
+- 全局错误：`src/main.js` 入口 try/catch mount + window error/unhandledrejection + Vue errorHandler，未捕获异常弹全局错误框（可关闭/重新加载）并经 `api.clientError` IPC 追加写支持目录 `~/Library/Application Support/DJI麦克风检测-跨平台版/client-error.log`（append-only）；业务错误仍内联提示、只写 log（`window.logClientError(source, err)`）不弹全局框。
+- 主进程改动（client-error IPC + BrowserWindow icon）需重新打包一次进包；旧打包版无 clientError 通道时弹框仍显示、日志降级 console。界面部分（src/main.js 构建产物）同步 renderer-dist 可热更新。
+
+- 2026-12-21 电量改紧凑小行：电池图标+接收器/发射器小电量条+百分比+读取时间+读取电量按钮一行显示，不再占大卡片，保证点开始录音后输入波形同屏可见；7档/通知等详细说明放悬停 title，低电量通知逻辑不变。热更新同步桌面，不用打包。
+
+## 2026-12-21 电量只显示发射器1 + 界面缩小 + 存储统一 DJIMicTool
+- 电量只显示发射器1：电池图标（填充+颜色随百分比）+ 百分比 + 充电中/请充电；不显示接收器、不显示 x/7 档。颜色：>=80 绿、50-79 黄绿、30-49 橙、21-29 橙红、<=20 红。
+- 协议只有 3-bit 7 档粗粒度，无更细百分比字段：百分比为估算，只出现 100/83/67/50/33/17/0，每掉一档约 17%。静默刷新 5 分钟改为 30 秒。
+- 左上角图标改黑底白 DJI+麦克风（与 App 图标一致），标题「大疆麦克风Mini」字号缩小；USB/音频/权限三卡、波形卡缩小，低/中/高频同屏完整可见。
+- 存储统一 DJIMicTool：Application Support/DJIMicTool/{recordings,recovery,images,settings.json}、Library/Caches/DJIMicTool；旧「DJI麦克风检测-跨平台版」首次启动自动迁移设置与文件。设置页标题去「跨平台版」、删 App 图标行。appId 保持 com.guoyuan.dji-mic-check 不变（改了会重置麦克风权限记录）。
+- main.js 存储改动需重新打包一次；界面改动热更新。
+
+- 电量：7档按100/7≈14.3%一档显示100/86/71/57/43/29/14，七档七色。
+
+## 2026-12-21 电量只打开时刷新 + 低电量前台弹框/后台通知
+- 电量不定时刷新、不用手动点（删除「读取电量」按钮）：只在打开 App 时自动读一次已授权设备（首次 USB 授权需用户手势，点一次「刷新设备」完成，之后打开自动读），从 Dock 唤回隐藏窗口时主进程发 `dji:window-shown` 再读一次。没有 30 秒/30 分钟定时器。
+- 发射器1 到 29%（6 档）/14%（7 档）且未充电时提醒：App 前台（窗口可见且聚焦）弹框，后台/未聚焦发系统通知；同一档只提醒一次，29%→14% 再提醒，回升/充电/断开重置。注意：无定时刷新时，后台通知只在一次读取完成时 App 恰在后台才触发，长时间后台不会主动发现掉档——这是用户选定的取舍。
+- macOS 点 X 改为隐藏窗口后台常驻（渲染进程活着才能唤回重读），Cmd+Q 才真退出；`backgroundThrottling:false`。主进程+preload 改动，需重新打包一次；界面改动可热更新。
+
+## 2026-12-21 首页布局紧凑化
+- USB 接收器、macOS DJI 音频输入、麦克风权限三框删除图标，只保留绿/黄/红状态点；三框缩小。
+- 输入波形上提；低频/中频/高频三列间距拉开，数字、彩条、频率范围完整同屏可见（900×760 截图验证）。
+- 2026-12-21 Electron userData 统一到 `~/Library/Application Support/DJIMicTool/`（旧 `dji-mic-tool` Local Storage 一次性复制，旧目录保留）。主进程改动需打包。
