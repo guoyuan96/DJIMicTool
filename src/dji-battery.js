@@ -193,12 +193,23 @@ export async function readBattery({ allowRequest = false, timeoutMs = 4000 } = {
     let softDeadline = Infinity // 拿到状态帧后再短等身份帧拿型号名
     while (Date.now() < Math.min(deadline, softDeadline)) {
       const remain = Math.min(deadline, softDeadline) - Date.now()
+      if (remain <= 0) break
+      const xfer = dev.transferIn(ep.endpointNumber, 1024)
+      // 超时后底层 transferIn 的 Promise 仍可能迟到 reject：先挂空 catch，
+      // 否则会变成 unhandledrejection 触发全局错误弹框（超时本来是正常路径）
+      xfer.catch(() => {})
+      let timer = null
       const r = await Promise.race([
-        dev.transferIn(ep.endpointNumber, 1024),
-        new Promise(res => setTimeout(() => res(null), remain)),
+        xfer,
+        new Promise(res => { timer = setTimeout(() => res(null), remain) }),
       ])
+      if (timer) clearTimeout(timer)
       if (!r) break
-      if (r.status !== 'ok' || !r.data) continue
+      if (r.status !== 'ok' || !r.data) {
+        // stall/babble 等瞬时错误：稍等再试，不能立刻 continue 形成忙等空转占满 CPU
+        await new Promise(res => setTimeout(res, 50))
+        continue
+      }
       const chunk = new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength)
       const merged = new Uint8Array(buf.length + chunk.length)
       merged.set(buf); merged.set(chunk, buf.length)

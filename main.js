@@ -77,8 +77,13 @@ function loadSettings() {
     settings.managedDirectories.push(settings.recordingDirectory)
 }
 function saveSettings() {
-  fs.mkdirSync(supportDir(), { recursive: true })
-  fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2))
+  try {
+    fs.mkdirSync(supportDir(), { recursive: true })
+    const f = settingsFile(), tmp = f + '.tmp'
+    fs.writeFileSync(tmp, JSON.stringify(settings, null, 2))
+    fs.renameSync(tmp, f) // 原子替换：写到一半崩溃不会留下半截 JSON 导致设置丢失
+    return true
+  } catch (e) { console.error('保存设置失败', e); return false }
 }
 const recDir = () => settings.recordingDirectory
 
@@ -120,9 +125,13 @@ function listFiles() {
   return fs.readdirSync(recDir())
     .filter(f => /\.(wav|mp3)$/i.test(f))
     .map(f => {
-      const p = path.join(recDir(), f), st = fs.statSync(p)
-      return { name: f, path: p, url: pathToFileURL(p).href, size: st.size, modifiedAt: st.mtimeMs }
+      const p = path.join(recDir(), f)
+      try {
+        const st = fs.statSync(p)
+        return { name: f, path: p, url: pathToFileURL(p).href, size: st.size, modifiedAt: st.mtimeMs }
+      } catch { return null } // 并发删除/移动：跳过不可读文件，不让整个列表 IPC 失败
     })
+    .filter(Boolean)
     .sort((a, b) => b.modifiedAt - a.modifiedAt)
 }
 function state(extra = {}) {
@@ -189,7 +198,12 @@ function createWindow() {
   w.on('close', e => { if (process.platform === 'darwin' && !quitting) { e.preventDefault(); w.hide() } })
   w.on('closed', () => { if (win === w) win = null })
   const curDist = fs.existsSync(extDist) ? extDist : distFile
-  w.loadFile(curDist)
+  const failMsg = e => { try { console.error('页面加载失败', e) } catch {} }
+  w.loadFile(curDist).catch(e => {
+    failMsg(e)
+    // 热更新入口文件缺失/损坏：退回包内界面，避免窗口白屏
+    if (curDist !== distFile) w.loadFile(distFile).catch(failMsg)
+  })
   return w
 }
 // 电量读取走渲染进程 WebUSB（被动读接收器状态推送，不发命令，见 src/dji-battery.js）。
@@ -212,6 +226,10 @@ function setupWebUsb() {
   } catch (e) { console.error('WebUSB 授权设置失败', e) }
 }
 app.whenReady().then(() => { setupWebUsb(); loadSettings(); ensureDirs(); createWindow(); startHotReload() })
+  .catch(e => {
+    try { console.error('启动失败', e) } catch {}
+    try { dialog.showErrorBox('DJI麦克风检测启动失败', String(e && e.message ? e.message : e)) } catch {}
+  })
 // macOS 点 X 只关窗口不退出 App，点 Dock 图标 activate 重开窗口；真正退出走 Cmd+Q/右键退出
 app.on('before-quit', () => { quitting = true })
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
@@ -237,8 +255,10 @@ ipcMain.handle('dji:client-error', (_e, payload) => {
   try {
     fs.mkdirSync(supportDir(), { recursive: true })
     const p = path.join(supportDir(), 'client-error.log')
+    try { if (fs.statSync(p).size > 2 * 1024 * 1024) fs.renameSync(p, p + '.old') } catch {} // 超 2MB 轮转，防无限增长
     const line = `[${String(payload?.at || new Date().toISOString())}] [${String(payload?.source || 'unknown').slice(0, 80)}] ${String(payload?.message || '未知错误').slice(0, 2000)}\n${String(payload?.stack || '').slice(0, 8000)}\n`
-    fs.appendFileSync(p, line)
+    fs.appendFileSync(p, line, { mode: 0o600 })
+    try { fs.chmodSync(p, 0o600) } catch {}
     return { ok: true, path: p }
   } catch (e) { console.error('client-error 日志写入失败', e); return { ok: false, error: e.message } }
 })
@@ -253,19 +273,28 @@ ipcMain.handle('dji:refresh', () => {
   return state({ storageNotice: notice })
 })
 ipcMain.handle('dji:save', (_e, name, data) => {
-  ensureDirs()
-  const buf = Buffer.from(data)
-  const p = path.join(recDir(), path.basename(name))
-  fs.writeFileSync(p, buf)
-  const storageNotice = applyRecordingSizeChange(buf.length, '录音保存后')
-  return state({ saved: { name: path.basename(p), path: p }, storageNotice })
+  try {
+    ensureDirs()
+    const buf = Buffer.from(data)
+    const base = path.basename(String(name || ''))
+    if (!/\.(wav|mp3)$/i.test(base)) return state({ error: '保存录音失败：文件名必须以 .wav 或 .mp3 结尾' })
+    const p = path.join(recDir(), base)
+    fs.writeFileSync(p, buf)
+    const storageNotice = applyRecordingSizeChange(buf.length, '录音保存后')
+    return state({ saved: { name: base, path: p }, storageNotice })
+  } catch (e) {
+    return state({ error: `保存录音失败：${e && e.message ? e.message : e}` })
+  }
 })
 ipcMain.handle('dji:delete', async (_e, p) => {
+  // 只允许删当前录音目录下的音频文件：渲染层传入的任意路径一律拒绝，防误删/被注入删除其他文件
+  let dir = '', base = ''
+  try { dir = path.dirname(path.resolve(String(p || ''))); base = path.basename(String(p || '')) } catch {}
+  if (!base || !/\.(wav|mp3)$/i.test(base) || dir !== path.resolve(recDir())) return state({ error: '删除录音失败：只能删除当前录音目录里的音频文件' })
   let size = 0
   try { size = fs.statSync(p).size } catch {}
-  try { await trash(p) } catch (err) { return state({ error: `删除录音失败：${err.message}` }) }
-  const inRecDir = path.dirname(p) === recDir()
-  const storageNotice = inRecDir ? applyRecordingSizeChange(-size, '删除录音后') : undefined
+  try { await trash(p) } catch (err) { return state({ error: `删除录音失败：${err && err.message ? err.message : err}` }) }
+  const storageNotice = applyRecordingSizeChange(-size, '删除录音后')
   return state({ storageNotice })
 })
 ipcMain.handle('dji:choose-audio', async () => {
@@ -276,24 +305,33 @@ ipcMain.handle('dji:choose-audio', async () => {
   if (r.canceled) return null
   const p = r.filePaths[0]
   // 外部文件只播放不复制，不计入录音目录占用
-  return { name: path.basename(p), path: p, url: pathToFileURL(p).href, size: fs.statSync(p).size, external: true }
+  try { return { name: path.basename(p), path: p, url: pathToFileURL(p).href, size: fs.statSync(p).size, external: true } }
+  catch { return { error: '打开音频文件失败：文件不存在或无法读取' } }
 })
 ipcMain.handle('dji:open-dir', async () => {
-  ensureDirs()
+  try { ensureDirs() } catch (e) { return `录音目录不可用：${recDir()}（${e && e.message ? e.message : e}）` }
   const err = await shell.openPath(recDir())
-  return err ? `macOS 未能打开录音目录：${recDir()}` : ''
+  return err ? `未能打开录音目录：${recDir()}（${err}）` : ''
 })
-ipcMain.handle('dji:reveal', (_e, p) => { shell.showItemInFolder(p) })
+ipcMain.handle('dji:reveal', (_e, p) => { try { shell.showItemInFolder(String(p || '')) } catch {} return { ok: true } })
 ipcMain.handle('dji:open-with', async (_e, p) => {
   const r = await dialog.showOpenDialog(win, {
     title: '选择音频编辑软件',
     message: '选择 Audacity、GarageBand、Logic Pro 或其他可编辑音频的应用。',
     properties: ['openFile'],
   })
-  if (r.canceled) return
+  if (r.canceled) return { ok: false, canceled: true }
   const appPath = r.filePaths[0]
-  if (process.platform === 'darwin') spawn('open', ['-a', appPath, p], { detached: true }).unref()
-  else spawn(appPath, [p], { detached: true }).unref()
+  if (!appPath) return { ok: false, error: '没有选择应用' }
+  try {
+    // detached 子进程必须监听 error：spawn 失败（目标不存在等）不处理会变成主进程未捕获异常
+    const cmd = process.platform === 'darwin' ? 'open' : appPath
+    const args = process.platform === 'darwin' ? ['-a', appPath, p] : [p]
+    const child = spawn(cmd, args, { detached: true, stdio: 'ignore' })
+    child.on('error', err => { try { console.error('打开音频编辑应用失败', err) } catch {} })
+    child.unref()
+    return { ok: true }
+  } catch (e) { return { ok: false, error: `打开应用失败：${e && e.message ? e.message : e}` } }
 })
 ipcMain.handle('dji:choose-dir', async () => {
   const r = await dialog.showOpenDialog(win, {

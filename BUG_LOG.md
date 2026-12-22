@@ -107,3 +107,12 @@
 - 现象：三状态框图标占高，输入波形偏下，低/中/高频数字与下方内容挨太近看不完。
 - 修复：删三框图标保留绿黄红状态点，三框 padding/字号缩小，页面间距收紧波形上提；频段列间距 12→20px、列内 gap 5px、范围行高加大。
 - 验证：单测 15/15、vite build、渲染 PASS；900×760 截图三框高 55px、波形 top 390、频段 bottom 629（内高 732）完整可见。
+
+## 2026-12-22 全量代码扫描修复（#bug #内存泄漏 #错误提示 #优化）
+- 主进程：`dji:open-with` 子进程补 `error` 监听 + `stdio:'ignore'` + `unref` 并返回 `{ok,error}`（此前 spawn 失败变主进程未捕获异常）；`dji:save` 校验扩展名并捕获写盘异常返回 `state({error})`；`dji:delete` 只允许删当前录音目录下的 wav/mp3（防渲染层传任意路径误删）；`dji:choose-audio` 文件消失不再抛异常；`dji:open-dir` 失败文案带真实原因；`listFiles` 跳过并发删除的文件；`saveSettings` 改临时文件+rename 原子写；`client-error.log` 0600 + 超 2MB 轮转；`loadFile` 失败回退包内界面；启动异常弹 `showErrorBox` 而非静默。
+- 电量读取 `dji-battery.js`：transferIn 超时后底层 Promise 迟到 reject 先挂空 catch（否则 unhandledrejection 触发全局错误弹框）；非 ok 状态等 50ms 再重试，消除忙等空转占满 CPU；超时计时器清理。
+- 渲染层：`stopDetection` 保存失败（IPC reject / 主进程返回 error）弹框并提示数据未写入磁盘，不再未捕获拒绝；`chooseAudio`/`remove`/`refreshList`/`refreshStorage`/`reveal`/`openWith`/`toggleCurrent`/启动 `api.list` 全部加异常提示；`update-check` 友好中文错误。
+- 验证：`node --check`、单测 15/15、`vite build` 通过；主进程改动需重新打包生效。
+
+## 更新日志
+- 2026-12-22 代码扫描修复：open-with/save/delete 错误处理与路径校验、电量读取超时未处理拒绝与忙等、渲染层 IPC 异常提示全覆盖、原子保存设置、日志权限与轮转。

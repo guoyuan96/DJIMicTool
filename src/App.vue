@@ -127,8 +127,8 @@
             <button class="icon-btn round" @click="actionsPath=actionsPath===f.path?'':f.path" title="打开目录或选择编辑软件">…</button>
             <div v-if="actionsPath===f.path" class="menu">
               <div class="menu-name">{{ f.name }}</div><hr>
-              <button @click="actionsPath='';api.reveal(f.path)">在 Finder 中显示</button>
-              <button @click="actionsPath='';api.openWith(f.path)">选择应用编辑…</button>
+              <button @click="actionsPath='';revealFile(f)">在 Finder 中显示</button>
+              <button @click="actionsPath='';openWith(f)">选择应用编辑…</button>
             </div>
           </div>
           <div class="rec-info"><div class="rec-name">{{ f.name }}</div>
@@ -626,10 +626,20 @@ async function stopDetection() {
   const d = new Date(), pad = (n, l = 2) => String(n).padStart(l, '0')
   const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}_${pad(d.getMilliseconds(), 3)}`
   const name = `${prefix.value || 'DJI'}_${stamp}.${useMp3 ? 'mp3' : 'wav'}`
-  const r = await api.save(name, await blob.arrayBuffer())
-  applyState(r)
-  const mode = prefix.value ? `自定义前缀「${prefix.value}」` : '默认命名'
-  recordingNotice.value = `${mode}：${r.saved.name} 已录制并保存。\n路径：${r.saved.path}`
+  try {
+    const r = await api.save(name, await blob.arrayBuffer())
+    if (r?.error || !r?.saved) {
+      modal.value = r?.error || '保存录音失败：主进程未返回保存结果'
+      recordingNotice.value = `${modal.value}（录音数据未能写入磁盘，请检查磁盘空间和目录权限后重试）`
+      return
+    }
+    applyState(r)
+    const mode = prefix.value ? `自定义前缀「${prefix.value}」` : '默认命名'
+    recordingNotice.value = `${mode}：${r.saved.name} 已录制并保存。\n路径：${r.saved.path}`
+  } catch (e) {
+    modal.value = `保存录音失败：${e?.message || e}`
+    recordingNotice.value = modal.value
+  }
 }
 function encodeWav(chunks, total, inRate) {
   const mono = new Float32Array(total); let o = 0
@@ -708,7 +718,7 @@ function toggleFile(f) {
 function toggleCurrent() {
   if (!current.value || !audio.value) return
   if (playing.value) { audio.value.pause(); playing.value = false }
-  else audio.value.play().then(() => playing.value = true)
+  else audio.value.play().then(() => playing.value = true).catch(e => { modal.value = `继续播放失败：${e?.message || e}` })
 }
 function seek(e) { const t = Number(e.target.value); cur.value = t; if (audio.value) audio.value.currentTime = t }
 function skip(s) {
@@ -718,7 +728,21 @@ function skip(s) {
   cur.value = audio.value.currentTime
 }
 function applyRate() { if (audio.value) audio.value.playbackRate = rate.value }
-async function chooseAudio() { const f = await api.chooseAudio(); if (f) play(f) }
+async function chooseAudio() {
+  try {
+    const f = await api.chooseAudio()
+    if (!f) return
+    if (f.error) { modal.value = f.error; return }
+    play(f)
+  } catch (e) { modal.value = `选择音频文件失败：${e?.message || e}` }
+}
+async function revealFile(f) { try { await api.reveal(f.path) } catch (e) { modal.value = `打开文件位置失败：${e?.message || e}` } }
+async function openWith(f) {
+  try {
+    const r = await api.openWith(f.path)
+    if (r?.ok === false && !r.canceled) modal.value = r.error || '打开音频编辑应用失败'
+  } catch (e) { modal.value = `打开音频编辑应用失败：${e?.message || e}` }
+}
 
 // ---- 存储 / 列表 ----
 function applyState(r) {
@@ -729,17 +753,23 @@ function applyState(r) {
   if (r.storageNotice) storageNotice.value = r.storageNotice
   listUpdatedAt.value = Date.now()
 }
-async function refreshList() { applyState(await api.refresh()) }
+async function refreshList() {
+  try { applyState(await api.refresh()) } catch (e) { modal.value = `刷新列表失败：${e?.message || e}` }
+}
 async function refreshStorage() {
   refreshingStorage.value = true
   storageNotice.value = '正在重新读取所列目录的占用空间…'
-  try { applyState(await api.refresh()) } finally { refreshingStorage.value = false }
+  try { applyState(await api.refresh()) }
+  catch (e) { storageNotice.value = ''; modal.value = `重新读取存储占用失败：${e?.message || e}` }
+  finally { refreshingStorage.value = false }
 }
 async function remove(f) {
-  if (current.value?.path === f.path) stopPlayback()
-  const r = await api.remove(f.path)
-  applyState(r)
-  if (r.error) modal.value = r.error
+  try {
+    if (current.value?.path === f.path) stopPlayback()
+    const r = await api.remove(f.path)
+    applyState(r)
+    if (r?.error) modal.value = r.error
+  } catch (e) { modal.value = `删除录音失败：${e?.message || e}` }
 }
 async function openDir() {
   try {
@@ -799,7 +829,7 @@ function retentionChanged() { cleanup(false) }
 
 onMounted(async () => {
   normalizeSettings()
-  applyState(await api.list())
+  try { applyState(await api.list()) } catch (e) { modal.value = `读取录音列表失败：${e?.message || e}` }
   await refreshDevices(false)
   // 电量只在打开 App 时读一次已授权设备，不定时刷新、不用手动点。
   // requestDevice 需用户手势、打开时调用会被 Chromium 拒绝，故首次 USB 授权借“刷新设备”点击完成一次，之后打开自动读。
